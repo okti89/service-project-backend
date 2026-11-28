@@ -405,6 +405,7 @@ class UserDeviceSerializer(serializers.ModelSerializer):
 
 
 class CheckAuthSerializer(serializers.ModelSerializer):
+    is_superuser = serializers.BooleanField(read_only=True)
     devices = UserDeviceSerializer(many=True, read_only=True)
 
     unread_notifications_count = serializers.SerializerMethodField()
@@ -478,6 +479,7 @@ class CheckAuthSerializer(serializers.ModelSerializer):
             "tenant_code",
             "technician_profile_id",
             "subscription",
+            "is_superuser",
         )
 
     # -------------------------
