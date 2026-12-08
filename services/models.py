@@ -677,6 +677,28 @@ class ServicePayment(models.Model):
             balance=Decimal('0.00'),
         )
 
+    def _resolve_income_category(self, tenant):
+        from accounting.models import TransactionCategory
+
+        if not tenant:
+            return None
+        category = (
+            TransactionCategory.objects.filter(
+                tenant=tenant,
+                name='Servis Tahsilatı',
+                type='income',
+            )
+            .order_by('id')
+            .first()
+        )
+        if category:
+            return category
+        return TransactionCategory.objects.create(
+            tenant=tenant,
+            name='Servis Tahsilatı',
+            type='income',
+        )
+
     def _sync_income_transaction(self):
         from accounting.models import Transaction
 
@@ -685,9 +707,10 @@ class ServicePayment(models.Model):
 
         tenant = self._resolve_tenant()
         account = self._resolve_account()
+        category = self._resolve_income_category(tenant)
         receipt_ref = self._transaction_receipt_ref()
         receipt_number = Transaction.normalize_receipt_number(receipt_ref)
-        base_description = f"Servis tahsilati #{self.service.receipt_number}"
+        base_description = f"Servis tahsilatı #{self.service.receipt_number}"
         if self.note:
             base_description = f"{base_description} | Not: {self.note}"
 
@@ -699,6 +722,7 @@ class ServicePayment(models.Model):
         if existing:
             existing.tenant = tenant
             existing.account = account
+            existing.category = category
             existing.amount = self.amount
             existing.date = timezone.now()
             existing.description = base_description
@@ -710,6 +734,7 @@ class ServicePayment(models.Model):
             tenant=tenant,
             transaction_type='income',
             account=account,
+            category=category,
             amount=self.amount,
             date=timezone.now(),
             description=base_description,

@@ -425,6 +425,10 @@ class ServiceSerializerRegressionTests(TestCase):
             quantity=1,
             unit_price=Decimal('100.00'),
         )
+        self.assertEqual(
+            Transaction.objects.filter(service=self.service, transaction_type='income').count(),
+            0,
+        )
         payment_method = PaymentMethod.objects.create(tenant=self.tenant, name='Nakit')
         client = APIClient()
         client.force_authenticate(self.user)
@@ -442,12 +446,18 @@ class ServiceSerializerRegressionTests(TestCase):
         self.assertEqual(response.status_code, 201, response.data)
         payment = ServicePayment.objects.get(pk=response.data['id'])
         self.assertEqual(payment.tenant, self.tenant)
+        self.assertEqual(
+            Transaction.objects.filter(service=self.service, transaction_type='income').count(),
+            1,
+        )
         income = Transaction.objects.get(
             receipt_number=Transaction.normalize_receipt_number(payment._transaction_receipt_ref()),
             transaction_type='income',
         )
         self.assertEqual(income.tenant, self.tenant)
         self.assertEqual(income.account.tenant, self.tenant)
+        self.assertIsNotNone(income.category)
+        self.assertEqual(income.category.name, 'Servis Tahsilatı')
 
         list_response = client.get('/api/services/service-payments/')
         self.assertEqual(list_response.status_code, 200)
