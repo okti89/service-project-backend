@@ -2,6 +2,7 @@ from rest_framework import generics, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.pagination import PageNumberPagination
+from django.db import transaction
 from django.db.models import Count, Q
 
 from .models import Customer
@@ -111,6 +112,22 @@ class CustomerViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(tenant=self.request.user.tenant)
+
+    def perform_update(self, serializer):
+        from services.models import Service
+
+        with transaction.atomic():
+            customer = serializer.save()
+            Service.objects.filter(
+                tenant=customer.tenant,
+                customer=customer,
+            ).exclude(
+                status__code__in=["completed", "cancelled"]
+            ).update(
+                customer_full_name=customer.full_name,
+                customer_phone=customer.phone_number,
+                customer_address=customer.address,
+            )
 
     def perform_destroy(self, instance):
         instance.is_deleted = True

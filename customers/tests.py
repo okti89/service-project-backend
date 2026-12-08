@@ -203,3 +203,87 @@ class CustomerPaginationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIsInstance(response.data, list)
         self.assertEqual(len(response.data), 111)
+
+
+class CustomerServiceSyncTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.tenant = Tenant.objects.create(name="Tenant Sync", code="cust-sync")
+        CompanyConfig.objects.filter(tenant=self.tenant).update(name="Firma Sync")
+        self.user = User.objects.create_user(
+            email="sync-admin@example.com",
+            password="secret123",
+            tenant=self.tenant,
+            user_type="admin",
+            approval_status="approved",
+            is_active=True,
+        )
+        self.client.force_authenticate(user=self.user)
+        self.customer = Customer.objects.create(
+            tenant=self.tenant,
+            full_name="Eski İsim",
+            phone_number="05551112233",
+            address="Eski Adres",
+        )
+
+    def test_updating_customer_syncs_only_non_finalized_services(self):
+        from django.utils import timezone
+        from services.models import Service
+
+        active_service = Service.objects.create(
+            tenant=self.tenant,
+            customer=self.customer,
+            customer_full_name=self.customer.full_name,
+            customer_phone=self.customer.phone_number,
+            customer_address=self.customer.address,
+            service_status="new",
+            scheduled_date=timezone.now(),
+            fault_description="Arıza 1",
+        )
+        completed_service = Service.objects.create(
+            tenant=self.tenant,
+            customer=self.customer,
+            customer_full_name=self.customer.full_name,
+            customer_phone=self.customer.phone_number,
+            customer_address=self.customer.address,
+            service_status="completed",
+            scheduled_date=timezone.now(),
+            fault_description="Arıza 2",
+        )
+        cancelled_service = Service.objects.create(
+            tenant=self.tenant,
+            customer=self.customer,
+            customer_full_name=self.customer.full_name,
+            customer_phone=self.customer.phone_number,
+            customer_address=self.customer.address,
+            service_status="cancelled",
+            scheduled_date=timezone.now(),
+            fault_description="Arıza 3",
+        )
+
+        response = self.client.patch(
+            f"/api/customers/customers/{self.customer.pk}/",
+            {
+                "full_name": "Yeni İsim",
+                "phone_number": "05329998877",
+                "address": "Yeni Adres",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+
+        active_service.refresh_from_db()
+        completed_service.refresh_from_db()
+        cancelled_service.refresh_from_db()
+
+        self.assertEqual(active_service.customer_full_name, "Yeni İsim")
+        self.assertEqual(active_service.customer_phone, "05329998877")
+        self.assertEqual(active_service.customer_address, "Yeni Adres")
+
+        self.assertEqual(completed_service.customer_full_name, "Eski İsim")
+        self.assertEqual(completed_service.customer_phone, "05551112233")
+        self.assertEqual(completed_service.customer_address, "Eski Adres")
+
+        self.assertEqual(cancelled_service.customer_full_name, "Eski İsim")
+        self.assertEqual(cancelled_service.customer_phone, "05551112233")
+        self.assertEqual(cancelled_service.customer_address, "Eski Adres")
